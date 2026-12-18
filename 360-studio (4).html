@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>360° 展場工作室 · 生成 / 檢視 / 下載</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--bd:#2a2f3a;--tx:#e8ecf1;--mu:#9aa4b2;--ac:#3b82f6;--ac2:#2563eb;--ok:#10b981}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif;background:var(--bg);color:var(--tx);height:100vh;overflow:hidden;display:flex}
+.stage{flex:1;display:flex;flex-direction:column;min-width:0}
+#viewport{flex:1;position:relative;cursor:grab;background:#000;overflow:hidden;touch-action:none}
+#viewport:active{cursor:grabbing}
+#viewport.drop{outline:3px dashed var(--ac);outline-offset:-8px}
+.hud{position:absolute;top:14px;left:14px;background:rgba(15,17,21,.72);backdrop-filter:blur(8px);border:1px solid var(--bd);border-radius:8px;padding:8px 12px;font-size:12px;color:var(--mu);pointer-events:none;line-height:1.5}
+.hud strong{color:var(--tx)}
+.mask{position:absolute;inset:0;background:rgba(15,17,21,.85);display:none;align-items:center;justify-content:center;z-index:50;font-size:14px}
+.mask.on{display:flex}
+.prompts{background:var(--panel);border-top:1px solid var(--bd);padding:12px 16px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pbox{display:flex;flex-direction:column;gap:6px}
+.phead{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--mu)}
+.pbox textarea{width:100%;height:62px;background:#0b0d11;color:#d6dde6;border:1px solid var(--bd);border-radius:6px;padding:8px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:none}
+.mini{background:#232834;color:var(--tx);border:1px solid var(--bd);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer}
+.mini:hover{background:#303746}
+.side{width:330px;background:var(--panel);border-left:1px solid var(--bd);display:flex;flex-direction:column;overflow-y:auto;padding:16px;gap:16px}
+.side h1{font-size:16px}
+.sub{font-size:12px;color:var(--mu);margin-top:2px}
+.sec{border-top:1px solid var(--bd);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.st{font-size:12px;font-weight:700;color:var(--mu)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pre{background:#202530;border:1px solid var(--bd);color:var(--tx);padding:8px 4px;border-radius:6px;font-size:12px;cursor:pointer}
+.pre.active{background:rgba(59,130,246,.2);border-color:var(--ac);color:#93c5fd;font-weight:600}
+label.c{display:flex;flex-direction:column;gap:5px;font-size:12px}
+.row{display:flex;justify-content:space-between;align-items:center}
+.v{color:#93c5fd;font-family:monospace}
+input[type=range]{width:100%;accent-color:var(--ac)}
+input[type=text],select{background:#0b0d11;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:7px 9px;font-size:12px;width:100%}
+.chk{flex-direction:row;align-items:center;gap:8px}
+.b1,.b2{width:100%;padding:10px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;border:none}
+.b1{background:var(--ac);color:#fff}.b1:hover{background:var(--ac2)}
+.b2{background:#232834;color:var(--tx);border:1px solid var(--bd)}.b2:hover{background:#2e3443}
+:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+details{font-size:12px;color:var(--mu);line-height:1.6}
+summary{cursor:pointer;color:var(--tx);font-weight:600}
+code{font-family:ui-monospace,Menlo,monospace;color:#93c5fd;font-size:11px;word-break:break-all}
+.toast{position:fixed;bottom:20px;right:350px;background:var(--ok);color:#062118;padding:8px 14px;border-radius:6px;font-size:12px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .25s;z-index:100;max-width:60vw}
+.toast.show{opacity:1}
+.embed .side,.embed .prompts,.embed .hud{display:none}.embed .toast{right:16px}
+@media(max-width:900px){body{flex-direction:column;overflow-y:auto;height:auto}#viewport{height:55vh;min-height:320px;flex:none}.prompts{grid-template-columns:1fr}.side{width:100%;border-left:0;border-top:1px solid var(--bd)}.toast{right:16px;bottom:16px}.embed #viewport{height:100vh}}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div id="viewport">
+    <div class="hud"><strong id="hudMode">360° 場景預覽</strong><br>拖曳旋轉 ｜ 滾輪縮放 FOV：<span id="fovHud">72°</span><br><span id="hudSub">可將圖片拖曳到此處載入</span></div>
+    <div class="mask" id="mask"><div id="maskTx">處理中…</div></div>
+  </div>
+  <div class="prompts">
+    <div class="pbox"><div class="phead"><span>Blockade Labs Skybox AI — Positive Prompt</span><button class="mini" onclick="copyText('posPrompt')">複製</button></div><textarea id="posPrompt" readonly></textarea></div>
+    <div class="pbox"><div class="phead"><span>Negative Prompt（負向提示詞）</span><button class="mini" onclick="copyText('negPrompt')">複製</button></div><textarea id="negPrompt" readonly></textarea></div>
+  </div>
+</div>
+
+<aside class="side">
+  <div><h1>360° 展場工作室</h1><div class="sub">生成場景 · 以網址檢視 · 下載等距柱狀圖</div></div>
+
+  <div class="sec">
+    <div class="st">用網址或檔案檢視 360 圖</div>
+    <input type="text" id="srcUrl" placeholder="貼上 2:1 全景圖網址 https://…" aria-label="360 圖片網址">
+    <button class="b1" id="btnLoad">載入檢視</button>
+    <div class="grid2">
+      <button class="b2" id="btnFile">選擇本機圖片</button>
+      <button class="b2" id="btnScene">回到生成場景</button>
+    </div>
+    <input type="file" id="fileIn" accept="image/*" hidden>
+  </div>
+
+  <div class="sec">
+    <div class="st">展場主題</div>
+    <div class="grid3">
+      <button class="pre active" data-preset="art">當代藝術</button>
+      <button class="pre" data-preset="tech">科技發表</button>
+      <button class="pre" data-preset="craft">文創市集</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="st">空間與展陳</div>
+    <label class="c"><div class="row"><span>展台數量</span><span class="v" id="pedestalVal">6</span></div><input type="range" id="pedestalCount" min="0" max="12" step="1" value="6"></label>
+    <label class="c"><div class="row"><span>門與通道數量</span><span class="v" id="doorVal">2</span></div><input type="range" id="doorCount" min="0" max="4" step="1" value="2"></label>
+    <label class="c"><div class="row"><span>門寬（公尺）</span><span class="v" id="doorWVal">2.6</span></div><input type="range" id="doorWidth" min="1.6" max="4" step="0.2" value="2.6"></label>
+    <label class="c"><span>各門方位（度）：0＝背板，90＝右，180＝背後，270＝左；留空＝依數量均分</span><input type="text" id="doorAngles" placeholder="例：90,200,300"></label>
+    <label class="c"><span>門牌文字（依序對應各門，逗號分隔）</span><input type="text" id="doorSigns" placeholder="例：入口,出口,貴賓室" maxlength="60"></label>
+    <label class="c chk"><input type="checkbox" id="doorTurn"><span>通道轉彎（左右交替）</span></label>
+    <label class="c"><div class="row"><span>牆面畫作數量</span><span class="v" id="paintingVal">4</span></div><input type="range" id="paintingCount" min="0" max="12" step="1" value="4"></label>
+    <label class="c"><div class="row"><span>主燈亮度</span><span class="v" id="lightVal">1.4</span></div><input type="range" id="lightIntensity" min="0.4" max="3" step="0.1" value="1.4"></label>
+    <label class="c"><div class="row"><span>空間霧氣密度</span><span class="v" id="fogVal">0.018</span></div><input type="range" id="fogDensity" min="0" max="0.06" step="0.002" value="0.018"></label>
+    <label class="c"><span>主背板標語（選填）</span><input type="text" id="bannerText" value="EXHIBITION 2026" maxlength="28"></label>
+    <label class="c chk"><input type="checkbox" id="autoRot"><span>自動環繞</span></label>
+  </div>
+
+  <div class="sec">
+    <div class="st">畫作圖片（依序輪流掛上牆面）</div>
+    <textarea id="artUrls" rows="3" placeholder="每行一個畫作圖片網址 https://…" aria-label="畫作圖片網址" style="width:100%;background:#0b0d11;color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:7px 9px;font-size:12px;resize:vertical"></textarea>
+    <button class="b2" id="btnArtUrl">載入畫作網址</button>
+    <div class="grid2">
+      <button class="b2" id="btnArtFile">選擇本機畫作（可多選）</button>
+      <button class="b2" id="btnArtClear">清除畫作圖片</button>
+    </div>
+    <input type="file" id="artFiles" accept="image/*" multiple hidden>
+    <div class="sub" id="artInfo">尚未載入圖片，目前顯示預設示意畫作</div>
+  </div>
+
+  <div class="sec">
+    <div class="st">下載與分享</div>
+    <div class="grid2">
+      <label class="c"><span>解析度 (2:1)</span>
+        <select id="exportRes"><option value="1024">1024×512</option><option value="2048" selected>2048×1024</option><option value="4096">4096×2048</option><option value="8192">8192×4096</option></select></label>
+      <label class="c"><span>格式</span>
+        <select id="exportFmt"><option value="png">PNG</option><option value="jpg" selected>JPG（含 360 標記）</option></select></label>
+    </div>
+    <button class="b1" id="btnExport">下載 360° 全景圖</button>
+    <button class="b2" id="btnShot">下載目前視角截圖</button>
+    <button class="b2" id="btnShare">複製分享網址</button>
+    <details><summary>網址參數說明</summary>
+      檢視圖片：<code>?src=圖片網址&amp;yaw=0&amp;pitch=0&amp;fov=72&amp;auto=1</code><br>
+      生成場景：<code>?preset=tech&amp;pedestals=8&amp;light=1.6&amp;fog=0.01&amp;banner=HELLO</code><br>
+      門與通道：<code>&amp;doors=2&amp;doorw=2.6&amp;doorAt=90,200&amp;signs=入口,出口&amp;turn=1</code><br>
+      掛畫：<code>&amp;paintings=6&amp;art=畫作網址1&amp;art=畫作網址2</code><br>
+      自動下載：加上 <code>&amp;dl=1&amp;res=4096&amp;fmt=jpg</code><br>
+      純檢視（隱藏面板）：加上 <code>&amp;ui=0</code><br>
+      圖片網址的伺服器須允許跨來源存取（CORS），否則請改用本機檔案。
+    </details>
+  </div>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const Q=new URLSearchParams(location.search);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+// ===== 1. 主題 =====
+const PRESETS={
+art:{bg:0xe6e8ec,wall:0xf4f5f7,ceil:0xffffff,floor:"concrete",fr:.35,fm:.08,amb:0xffffff,ambI:.65,spot:0xfff8eb,acc:0xd1d5db,ped:0xffffff,art:0x2b303a,bBg:"#1f242d",bFg:"#f3f4f6",
+pos:"indoors, spacious contemporary art museum gallery, seamless matte light gray concrete floor, high white coffered ceiling with recessed linear LED lights and gallery track spotlights, freestanding white partition walls, minimalist geometric sculpture plinths, calm architectural daylight atmosphere",
+neg:"people, crowds, text, watermarks, logos, cluttered cables, outdoors, harsh shadows, warped walls, blurry details"},
+tech:{bg:0x0b0f19,wall:0x111827,ceil:0x090d16,floor:"epoxy",fr:.16,fm:.45,amb:0x1e293b,ambI:.55,spot:0x38bdf8,acc:0x06b6d4,ped:0x1e293b,art:0x38bdf8,bBg:"#020617",bFg:"#38bdf8",
+pos:"indoors, futuristic tech product launch pavilion, dark glossy epoxy floor with subtle reflections, suspended geometric illuminated ceiling grid, circular glowing display pedestals arranged in a wide ring, curved seamless LED backdrop walls, cool cyan and warm amber accent lighting, sleek modern keynote venue atmosphere",
+neg:"people, crowds, readable text, brand logos, watermarks, messy wires, scaffolding clutter, outdoors, low ceiling, noisy textures"},
+craft:{bg:0xd8c8b4,wall:0xede4d8,ceil:0xd5c0a8,floor:"wood",fr:.55,fm:.05,amb:0xffedd5,ambI:.72,spot:0xffd599,acc:0xb45309,ped:0xc29b73,art:0x9a3412,bBg:"#4a3222",bFg:"#fef3c7",
+pos:"indoors, contemporary craft and design exhibition market hall, warm oak wood plank floor, high industrial ceiling with exposed timber trusses and warm pendant track lights, modular pale wood display booths with linen canopies, neatly arranged ceramic vases and handmade goods on low tables, soft natural skylight atmosphere",
+neg:"people, crowds, text, price tags, watermarks, logos, trash, plastic bags, tangled cables, outdoors, overly cluttered shelves"}};
+let key="art",mode="scene",srcInfo=null,panoTex=null;
+
+// ===== 2. 場景 =====
+const viewport=$("viewport");
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(72,1,.1,100);
+camera.position.set(0,1.65,0);
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;
+viewport.appendChild(renderer.domElement);
+const roomG=new THREE.Group(),pedG=new THREE.Group(),lightG=new THREE.Group();
+scene.add(roomG,pedG,lightG);
+// 全景球（內視），影像中心對應 -Z（與場景背板方向一致）
+const panoGeo=new THREE.SphereGeometry(50,64,40);panoGeo.scale(-1,1,1);
+const panoMesh=new THREE.Mesh(panoGeo,new THREE.MeshBasicMaterial({fog:false}));
+panoMesh.rotation.y=-Math.PI/2;panoMesh.position.copy(camera.position);panoMesh.visible=false;scene.add(panoMesh);
+
+function fit(){const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)}
+new ResizeObserver(fit).observe(viewport);fit();
+
+// ===== 3. 程序化貼圖 =====
+function floorTex(t){
+  const c=document.createElement("canvas");c.width=c.height=512;const x=c.getContext("2d");
+  if(t==="concrete"){x.fillStyle="#cfd4dc";x.fillRect(0,0,512,512);
+    for(let i=0;i<6000;i++){const a=Math.random()*.07;x.fillStyle=Math.random()>.5?`rgba(255,255,255,${a})`:`rgba(80,90,105,${a})`;x.fillRect(Math.random()*512,Math.random()*512,2,2)}
+    x.strokeStyle="rgba(100,110,125,.22)";x.lineWidth=2;[[0,0],[256,0],[0,256],[256,256]].forEach(p=>x.strokeRect(p[0],p[1],256,256));
+  }else if(t==="epoxy"){x.fillStyle="#0f172a";x.fillRect(0,0,512,512);x.strokeStyle="rgba(56,189,248,.18)";x.lineWidth=1.5;
+    for(let i=0;i<=512;i+=64){x.beginPath();x.moveTo(i,0);x.lineTo(i,512);x.stroke();x.beginPath();x.moveTo(0,i);x.lineTo(512,i);x.stroke()}
+  }else{x.fillStyle="#b58b60";x.fillRect(0,0,512,512);
+    for(let y=0;y<512;y+=64){const s=(Math.random()-.5)*18;x.fillStyle=`rgb(${181+s},${139+s},${96+s})`;x.fillRect(0,y,512,64);
+      x.fillStyle="rgba(80,50,25,.12)";for(let i=0;i<40;i++)x.fillRect(0,y+Math.random()*64,512,1.5);
+      x.strokeStyle="rgba(65,40,20,.35)";x.lineWidth=2;x.beginPath();x.moveTo(0,y);x.lineTo(512,y);x.stroke()}}
+  const tx=new THREE.CanvasTexture(c);tx.wrapS=tx.wrapT=THREE.RepeatWrapping;tx.repeat.set(6,6);return tx;
+}
+function bannerTex(text,bg,fg){
+  const c=document.createElement("canvas");c.width=1024;c.height=384;const x=c.getContext("2d");
+  x.fillStyle=bg;x.fillRect(0,0,1024,384);x.strokeStyle=fg;x.globalAlpha=.25;x.lineWidth=6;x.strokeRect(20,20,984,344);
+  x.globalAlpha=1;x.fillStyle=fg;x.font="bold 64px -apple-system,'Noto Sans TC',sans-serif";x.textAlign="center";x.textBaseline="middle";
+  x.fillText(text||" ",512,192);return new THREE.CanvasTexture(c);
+}
+// 釋放 GPU 資源（原版重建時未釋放，會造成記憶體累積）
+function clearGroup(g){
+  g.traverse(o=>{o.geometry&&o.geometry.dispose();if(o.shadow&&o.shadow.map)o.shadow.map.dispose();
+    const m=o.material;if(m)(Array.isArray(m)?m:[m]).forEach(k=>{k.map&&!k.map._keep&&k.map.dispose();k.dispose()})});
+  g.clear();
+}
+
+// ===== 4. 建立展場 =====
+function build(){
+  const p=PRESETS[key],n=+$("pedestalCount").value,li=+$("lightIntensity").value,fd=+$("fogDensity").value,bt=$("bannerText").value.trim();
+  const tech=key==="tech",R=12,H=6.2;
+  scene.background=new THREE.Color(p.bg);scene.fog=new THREE.FogExp2(p.bg,fd);
+  [roomG,pedG,lightG].forEach(clearGroup);
+
+  const floor=new THREE.Mesh(new THREE.CircleGeometry(R+.5,64),new THREE.MeshStandardMaterial({map:floorTex(p.floor),roughness:p.fr,metalness:p.fm}));
+  floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;roomG.add(floor);
+
+  // 牆面（含門洞）與通道。圓柱角度 θ 與世界方位 a 的關係：θ = π/2 − a
+  const DH=3.2,DW=+$("doorWidth").value,gap=Math.asin(DW/2/R),L=9,n0=+$("doorCount").value;
+  const dAng=$("doorAngles").value.split(",").map(parseFloat).filter(isFinite).slice(0,6);
+  const doors=dAng.length?dAng.map(d=>-Math.PI/2+d*Math.PI/180):Array.from({length:n0},(_,k)=>-Math.PI/2+(k+.5)*Math.PI*2/n0);
+  const dc=doors.length,signs=$("doorSigns").value.split(",").map(t=>t.trim());
+  const wallMat=new THREE.MeshStandardMaterial({color:p.wall,roughness:.85,metalness:.05,side:THREE.BackSide});
+  const wallPiece=(t0,len,h,y)=>{if(len<.02)return;const m=new THREE.Mesh(new THREE.CylinderGeometry(R,R,h,Math.max(8,Math.ceil(len*10)),1,true,t0,len),wallMat);m.position.y=y;m.receiveShadow=true;roomG.add(m)};
+  if(!dc)wallPiece(0,Math.PI*2,H,H/2);
+  else{
+    const ts=doors.map(a=>((Math.PI/2-a)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)).sort((x,y)=>x-y);
+    ts.forEach((t,i)=>{const nx=i<ts.length-1?ts[i+1]:ts[0]+Math.PI*2;wallPiece(t+gap,nx-t-2*gap,H,H/2);wallPiece(t-gap,2*gap,H-DH,DH+(H-DH)/2)});
+  }
+  const fcol={concrete:0xb8bec8,epoxy:0x0f172a,wood:0x9a7350}[p.floor],PI=Math.PI;
+  const cm=c=>new THREE.MeshStandardMaterial({color:c,roughness:.8,side:THREE.DoubleSide});
+  const dfm=new THREE.MeshStandardMaterial({color:tech?0x0f172a:key==="craft"?0x4a3222:0x1f242d,roughness:.5,metalness:tech?.6:.1});
+  const turn=$("doorTurn").checked,L1=turn?5:L,L2=5;
+  const pln=(g,w,h,mat,x,y,z,ry,rx)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);m.position.set(x,y,z);m.rotation.set(rx||0,ry||0,0);g.add(m)};
+  doors.forEach((a,k)=>{
+    const g=new THREE.Group();g.position.set(Math.cos(a)*R,0,Math.sin(a)*R);g.lookAt(Math.cos(a)*(R+10),0,Math.sin(a)*(R+10));
+    const cg=new THREE.Group();if(turn)cg.scale.x=k%2?-1:1;g.add(cg);   // 轉彎方向左右交替
+    const fm=cm(fcol),ce=cm(p.ceil),wm=cm(p.wall),glow=new THREE.MeshBasicMaterial({color:tech?0x7dd3fc:0xfff4e0,fog:false,side:THREE.DoubleSide});
+    if(!turn){
+      pln(cg,DW,L,fm,0,.01,L/2,0,-PI/2);pln(cg,DW,L,ce,0,DH,L/2,0,PI/2);
+      pln(cg,L,DH,wm,-DW/2,DH/2,L/2,PI/2);pln(cg,L,DH,wm,DW/2,DH/2,L/2,PI/2);pln(cg,DW,DH,glow,0,DH/2,L,PI);
+    }else{
+      pln(cg,DW,L1,fm,0,.01,L1/2,0,-PI/2);pln(cg,DW,L1,ce,0,DH,L1/2,0,PI/2);
+      pln(cg,DW+L2,DW,fm,L2/2,.01,L1+DW/2,0,-PI/2);pln(cg,DW+L2,DW,ce,L2/2,DH,L1+DW/2,0,PI/2);
+      pln(cg,L1+DW,DH,wm,-DW/2,DH/2,(L1+DW)/2,PI/2);pln(cg,L1,DH,wm,DW/2,DH/2,L1/2,PI/2);
+      pln(cg,L2,DH,wm,DW/2+L2/2,DH/2,L1,0);pln(cg,DW+L2,DH,wm,L2/2,DH/2,L1+DW,0);
+      pln(cg,DW,DH,glow,DW/2+L2,DH/2,L1+DW/2,PI/2);
+    }
+    const pl=new THREE.PointLight(tech?0x7dd3fc:0xfff0d8,.9,14,1.5);pl.position.set(0,DH-.4,turn?L1:L*.45);cg.add(pl);
+    const hd=new THREE.Mesh(new THREE.BoxGeometry(DW+.24,.14,.3),dfm);hd.position.set(0,DH+.07,0);g.add(hd);
+    [-1,1].forEach(s=>{
+      const post=new THREE.Mesh(new THREE.BoxGeometry(.12,DH,.3),dfm);post.position.set(s*(DW/2+.06),DH/2,0);g.add(post);
+      const pv=new THREE.Group();pv.position.set(s*DW/2,0,.15);pv.rotation.y=s*1.3;   // 門扇向通道內開啟
+      const lf=new THREE.Mesh(new THREE.BoxGeometry(DW/2-.05,DH-.1,.05),dfm);lf.position.set(-s*(DW/4-.02),(DH-.1)/2,0);pv.add(lf);g.add(pv);
+    });
+    roomG.add(g);
+    if(signs[k]){   // 門牌：掛在門上方的牆面
+      const sy=DH+.75,sg=new THREE.Mesh(new THREE.PlaneGeometry(1.9,.71),new THREE.MeshBasicMaterial({map:bannerTex(signs[k],p.bBg,p.bFg),fog:false}));
+      sg.position.set(Math.cos(a)*(R-.12),sy,Math.sin(a)*(R-.12));sg.lookAt(0,sy,0);roomG.add(sg);
+    }
+  });
+
+  const ceil=new THREE.Mesh(new THREE.CircleGeometry(R+.5,64),new THREE.MeshStandardMaterial({color:p.ceil,roughness:.9,metalness:.05,side:THREE.DoubleSide}));
+  ceil.rotation.x=Math.PI/2;ceil.position.y=H;roomG.add(ceil);
+
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(6.8,.14,16,64),new THREE.MeshStandardMaterial({color:p.spot,emissive:p.spot,emissiveIntensity:1.5}));
+  ring.rotation.x=Math.PI/2;ring.position.y=H-.15;roomG.add(ring);
+
+  const banner=new THREE.Mesh(new THREE.PlaneGeometry(5.6,2.1),new THREE.MeshStandardMaterial({map:bannerTex(bt,p.bBg,p.bFg),roughness:.4,metalness:.1}));
+  banner.position.set(0,2.5,-R+.45);roomG.add(banner);
+
+  lightG.add(new THREE.AmbientLight(p.amb,p.ambI),new THREE.HemisphereLight(0xffffff,0x444444,.45));
+  for(let i=0;i<4;i++){
+    const a=i/4*Math.PI*2+Math.PI/4;
+    const s=new THREE.SpotLight(p.spot,li*1.1,35,Math.PI/4.2,.5,1.2);
+    s.position.set(Math.cos(a)*6.5,H-.4,Math.sin(a)*6.5);s.target.position.set(Math.cos(a)*4.2,0,Math.sin(a)*4.2);
+    s.castShadow=true;s.shadow.mapSize.set(1024,1024);s.shadow.bias=-.0005;lightG.add(s,s.target);
+  }
+  const pm=new THREE.MeshStandardMaterial({color:p.ped,roughness:tech?.25:.65,metalness:tech?.5:.05});
+  const am=new THREE.MeshStandardMaterial({color:p.art,roughness:tech?.2:.35,metalness:tech?.8:.2,emissive:tech?p.acc:0,emissiveIntensity:tech?.45:0});
+  for(let i=0;i<n;i++){
+    const a=i/n*Math.PI*2,x=Math.cos(a)*5.4,z=Math.sin(a)*5.4;
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(.65,.72,1.05,32),pm);b.position.set(x,.525,z);b.castShadow=b.receiveShadow=true;pedG.add(b);
+    if(tech){const g=new THREE.Mesh(new THREE.TorusGeometry(.68,.025,12,32),new THREE.MeshBasicMaterial({color:p.acc}));g.rotation.x=Math.PI/2;g.position.set(x,1.04,z);pedG.add(g)}
+    const geo=i%3===0?new THREE.IcosahedronGeometry(.36,0):i%3===1?new THREE.TorusKnotGeometry(.24,.08,64,16):new THREE.OctahedronGeometry(.38,0);
+    const m=new THREE.Mesh(geo,am);m.position.set(x,1.55,z);m.castShadow=m.receiveShadow=true;pedG.add(m);
+  }
+  // 牆面畫作：沿牆均分，並避開 -Z 的主背板
+  const pc=+$("paintingCount").value,frameCol=tech?0x0f172a:key==="craft"?0x4a3222:0x1f242d;
+  for(let i=0;i<pc;i++){
+    let a=-Math.PI/2+(pc>1?.6+i*(Math.PI*2-1.2)/(pc-1):Math.PI),src=paintings.length?paintings[i%paintings.length]:placeholder(i,p);
+    for(const da of doors){const df=Math.atan2(Math.sin(a-da),Math.cos(a-da));const sep=gap+.28;if(Math.abs(df)<sep){a=da+(df>=0?sep:-sep);break}}
+    const h=1.7,w=clamp(h*src.aspect,1.2,3.2),y=2.4;
+    const g=new THREE.Group();
+    const fr=new THREE.Mesh(new THREE.BoxGeometry(w+.2,h+.2,.08),new THREE.MeshStandardMaterial({color:frameCol,roughness:.5,metalness:tech?.6:.1}));
+    const pt=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshStandardMaterial({map:src.tex,emissive:0xffffff,emissiveMap:src.tex,emissiveIntensity:.35,roughness:.8}));
+    pt.position.z=.045;g.add(fr,pt);
+    g.position.set(Math.cos(a)*(R-.1),y,Math.sin(a)*(R-.1));g.lookAt(0,y,0);pedG.add(g);
+  }
+  const ex=[];if(n>0)ex.push(`${n} display pedestals arranged in a balanced ring`);if(dc>0)ex.push(`${dc} open doorways leading to ${turn?"winding ":""}corridors`);if(pc>0)ex.push(`${pc} framed paintings hung evenly along the walls`);
+  $("posPrompt").value=p.pos+(ex.length?", featuring "+ex.join(" and "):", open empty exhibition floor");
+  $("negPrompt").value=p.neg;
+}
+
+// ===== 5. 模式切換（場景 / 外部 360 圖）=====
+function setMode(m){
+  mode=m;const img=m==="image";
+  roomG.visible=pedG.visible=lightG.visible=!img;panoMesh.visible=img;
+  $("hudMode").textContent=img?"360° 圖片檢視":"360° 場景預覽";
+  $("hudSub").textContent=img?(srcInfo?srcInfo.name:""):"可將圖片拖曳到此處載入";
+  $("btnExport").textContent=img?"下載此 360° 圖片":"下載 360° 全景圖";
+  if(img){scene.background=new THREE.Color(0);scene.fog=null}else build();
+}
+function applyPreset(k){key=k;document.querySelectorAll(".pre").forEach(b=>b.classList.toggle("active",b.dataset.preset===k));setMode("scene")}
+
+function loadPano(url,info,done){
+  showMask("載入 360 圖片中…");
+  const ld=new THREE.TextureLoader();ld.setCrossOrigin("anonymous");
+  ld.load(url,t=>{
+    t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;t.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    const r=t.image.width/t.image.height;
+    if(panoTex)panoTex.dispose();panoTex=t;panoMesh.material.map=t;panoMesh.material.needsUpdate=true;
+    srcInfo=Object.assign({name:`${t.image.width}×${t.image.height}`},info);
+    setMode("image");hideMask();
+    toast(Math.abs(r-2)>.05?`已載入，但比例為 ${r.toFixed(2)}:1（標準為 2:1），畫面可能變形`:"已載入 360 圖片");
+    done&&done();
+  },undefined,()=>{hideMask();toast("載入失敗：請確認網址正確，且伺服器允許跨來源存取（CORS），或改用本機檔案")});
+}
+function loadFile(f){
+  if(!f||!f.type.startsWith("image/"))return toast("請選擇圖片檔");
+  loadPano(URL.createObjectURL(f),{blob:f,name:f.name});
+}
+
+// ===== 6. 互動視角 =====
+let down=false,lon=-90,lat=0,sx=0,sy=0,slon=0,slat=0,vel=0;
+viewport.addEventListener("pointerdown",e=>{down=true;sx=e.clientX;sy=e.clientY;slon=lon;slat=lat;vel=0});
+addEventListener("pointermove",e=>{if(!down)return;const n=(sx-e.clientX)*.2+slon;vel=n-lon;lon=n;lat=clamp((e.clientY-sy)*.2+slat,-85,85)});
+addEventListener("pointerup",()=>{down=false});
+viewport.addEventListener("wheel",e=>{e.preventDefault();setFov(camera.fov+e.deltaY*.04)},{passive:false});
+function setFov(f){camera.fov=clamp(f,40,105);camera.updateProjectionMatrix();$("fovHud").textContent=Math.round(camera.fov)+"°"}
+["dragenter","dragover"].forEach(t=>viewport.addEventListener(t,e=>{e.preventDefault();viewport.classList.add("drop")}));
+["dragleave","drop"].forEach(t=>viewport.addEventListener(t,e=>{e.preventDefault();viewport.classList.remove("drop")}));
+viewport.addEventListener("drop",e=>loadFile(e.dataTransfer.files[0]));
+const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+function animate(){
+  requestAnimationFrame(animate);
+  if(!down){if(Math.abs(vel)>.01){lon+=vel;vel*=.92}else if($("autoRot").checked&&!still)lon+=.08}
+  const ph=THREE.MathUtils.degToRad(90-lat),th=THREE.MathUtils.degToRad(lon),c=camera.position;
+  camera.lookAt(c.x+Math.sin(ph)*Math.cos(th),c.y+Math.cos(ph),c.z+Math.sin(ph)*Math.sin(th));
+  renderer.render(scene,camera);
+}
+
+// ===== 7. 匯出：CubeCamera → GPU 等距柱狀轉換 =====
+// 輸出圖中心 = -Z（背板正面），左 = -X，右 = +X；上 = 天花板，下 = 地板
+const EQ_VS="varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
+const EQ_FS="varying vec2 vUv;uniform samplerCube tCube;void main(){float th=(vUv.x-.5)*6.283185307;float ph=vUv.y*3.141592653;vec3 d=vec3(sin(ph)*sin(th),cos(ph),-sin(ph)*cos(th));gl_FragColor=vec4(textureCube(tCube,d).rgb,1.);}";
+
+function renderEquirect(w,h){
+  const maxC=renderer.capabilities.maxCubemapSize;
+  const cs=clamp(Math.pow(2,Math.round(Math.log2(w/4))),256,Math.min(2048,maxC));
+  const cubeRT=new THREE.WebGLCubeRenderTarget(cs,{generateMipmaps:false,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
+  const cam=new THREE.CubeCamera(.1,100,cubeRT);cam.position.copy(camera.position);cam.update(renderer,scene);
+  const outRT=new THREE.WebGLRenderTarget(w,h,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,format:THREE.RGBAFormat,type:THREE.UnsignedByteType,depthBuffer:false});
+  const mat=new THREE.ShaderMaterial({uniforms:{tCube:{value:cubeRT.texture}},vertexShader:EQ_VS,fragmentShader:EQ_FS,depthTest:false,depthWrite:false});
+  const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mat),s2=new THREE.Scene();s2.add(quad);
+  renderer.setRenderTarget(outRT);renderer.render(s2,new THREE.OrthographicCamera(-1,1,1,-1,0,1));
+  const buf=new Uint8Array(w*h*4);renderer.readRenderTargetPixels(outRT,0,0,w,h,buf);
+  renderer.setRenderTarget(null);
+  cubeRT.dispose();outRT.dispose();mat.dispose();quad.geometry.dispose();
+  return buf;
+}
+async function addXmp(blob,w,h){
+  const b=new Uint8Array(await blob.arrayBuffer()),te=new TextEncoder();
+  const xmp=`<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" GPano:UsePanoramaViewer="True" GPano:ProjectionType="equirectangular" GPano:FullPanoWidthPixels="${w}" GPano:FullPanoHeightPixels="${h}" GPano:CroppedAreaImageWidthPixels="${w}" GPano:CroppedAreaImageHeightPixels="${h}" GPano:CroppedAreaLeftPixels="0" GPano:CroppedAreaTopPixels="0"/></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+  const hd=te.encode("http://ns.adobe.com/xap/1.0/\0"),bd=te.encode(xmp),len=2+hd.length+bd.length;
+  const o=new Uint8Array(b.length+2+len);
+  o.set(b.subarray(0,2));o[2]=0xFF;o[3]=0xE1;o[4]=len>>8;o[5]=len&255;o.set(hd,6);o.set(bd,6+hd.length);o.set(b.subarray(2),4+len);
+  return new Blob([o],{type:"image/jpeg"});
+}
+function saveBlob(blob,name){
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+function exportEquirect(){
+  const w=+$("exportRes").value,h=w/2,fmt=$("exportFmt").value;
+  showMask(`正在渲染 ${w}×${h}…`);
+  setTimeout(()=>{
+    try{
+      const buf=renderEquirect(w,h);
+      const cv=document.createElement("canvas");cv.width=w;cv.height=h;
+      cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buf.buffer),w,h),0,0);
+      cv.toBlob(async b=>{
+        try{
+          if(!b)throw new Error("toBlob failed");
+          if(fmt==="jpg")b=await addXmp(b,w,h);
+          saveBlob(b,`exhibition-360-${key}-${w}x${h}.${fmt}`);toast(`已下載 ${w}×${h} 全景圖`);
+        }catch(e){console.error(e);toast("匯出失敗，請降低解析度再試")}
+        hideMask();
+      },fmt==="jpg"?"image/jpeg":"image/png",.93);
+    }catch(e){console.error(e);hideMask();toast("匯出失敗，請降低解析度再試")}
+  },60);
+}
+async function downloadSource(){
+  if(!srcInfo)return;
+  if(srcInfo.blob)return saveBlob(srcInfo.blob,srcInfo.name);
+  try{
+    const r=await fetch(srcInfo.url,{mode:"cors"});if(!r.ok)throw 0;
+    const b=await r.blob(),ext=(b.type.split("/")[1]||"jpg").replace("jpeg","jpg");
+    saveBlob(b,(srcInfo.url.split("?")[0].split("/").pop()||"panorama")+(/\.\w{3,4}$/.test(srcInfo.url.split("?")[0])?"":"."+ext));toast("已下載原始圖片");
+  }catch(e){
+    const im=panoTex.image,c=document.createElement("canvas");c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);
+    c.toBlob(b=>{saveBlob(b,"panorama.png");toast("已下載（重新編碼為 PNG）")},"image/png");
+  }
+}
+function exportMain(){mode==="image"?downloadSource():exportEquirect()}
+function exportShot(){renderer.render(scene,camera);renderer.domElement.toBlob(b=>{saveBlob(b,`view-${mode==="image"?"pano":key}.png`);toast("已下載目前視角截圖")},"image/png")}
+
+// ===== 8. 分享網址 =====
+function shareURL(){
+  const p=new URLSearchParams();
+  if(mode==="image"){if(!srcInfo||srcInfo.blob)return null;p.set("src",srcInfo.url)}
+  else{p.set("preset",key);p.set("pedestals",$("pedestalCount").value);p.set("light",$("lightIntensity").value);p.set("fog",$("fogDensity").value);if($("bannerText").value.trim())p.set("banner",$("bannerText").value.trim());p.set("paintings",$("paintingCount").value);p.set("doors",$("doorCount").value);p.set("doorw",$("doorWidth").value);if($("doorAngles").value.trim())p.set("doorAt",$("doorAngles").value.trim());if($("doorSigns").value.trim())p.set("signs",$("doorSigns").value.trim());if($("doorTurn").checked)p.set("turn","1");paintings.filter(x=>x.url).forEach(x=>p.append("art",x.url))}
+  p.set("yaw",Math.round(((lon+90)%360+360)%360));p.set("pitch",Math.round(lat));p.set("fov",Math.round(camera.fov));
+  if($("autoRot").checked)p.set("auto","1");
+  return location.href.split(/[?#]/)[0]+"?"+p;
+}
+function copyShare(){
+  const u=shareURL();if(!u)return toast("本機檔案無法產生連結，請改用圖片網址");
+  navigator.clipboard.writeText(u).then(()=>toast("已複製分享網址")).catch(()=>prompt("請複製此網址：",u));
+}
+
+// ===== 9. 介面 =====
+function copyText(id){const e=$(id);e.select();navigator.clipboard.writeText(e.value).then(()=>toast("已複製到剪貼簿"))}
+let tt;function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),m.length>20?4200:2000)}
+function showMask(t){$("maskTx").textContent=t;$("mask").classList.add("on")}
+function hideMask(){$("mask").classList.remove("on")}
+
+function sceneChanged(){mode==="image"?setMode("scene"):build()}
+[["pedestalCount","pedestalVal"],["paintingCount","paintingVal"],["doorCount","doorVal"],["doorWidth","doorWVal"],["lightIntensity","lightVal"],["fogDensity","fogVal"]].forEach(([i,v])=>$(i).addEventListener("input",()=>{$(v).textContent=$(i).value;sceneChanged()}));
+$("bannerText").addEventListener("input",sceneChanged);["doorAngles","doorSigns"].forEach(i=>$(i).addEventListener("input",sceneChanged));$("doorTurn").addEventListener("change",sceneChanged);
+document.querySelectorAll(".pre").forEach(b=>b.addEventListener("click",()=>applyPreset(b.dataset.preset)));
+$("btnLoad").onclick=()=>{const u=$("srcUrl").value.trim();if(!/^https?:\/\//i.test(u))return toast("請輸入以 http:// 或 https:// 開頭的網址");loadPano(u,{url:u,name:u.split("?")[0].split("/").pop()||u})};
+$("srcUrl").addEventListener("keydown",e=>{if(e.key==="Enter")$("btnLoad").click()});
+$("btnFile").onclick=()=>$("fileIn").click();
+$("fileIn").onchange=e=>{loadFile(e.target.files[0]);e.target.value=""};
+$("btnScene").onclick=()=>setMode("scene");
+$("btnExport").onclick=exportMain;$("btnShot").onclick=exportShot;$("btnShare").onclick=copyShare;
+
+// ===== 9b. 畫作 =====
+let paintings=[];const phs={};
+function placeholder(i,p){
+  const k=key+i;if(phs[k])return phs[k];
+  const hex=v=>"#"+v.toString(16).padStart(6,"0"),cols=[hex(p.acc),hex(p.art),p.bBg,p.bFg];
+  const c=document.createElement("canvas");c.width=640;c.height=448;const x=c.getContext("2d");
+  x.fillStyle=p.bFg;x.fillRect(0,0,640,448);
+  for(let j=0;j<7;j++){x.fillStyle=cols[(i+j)%4];x.globalAlpha=.55+Math.random()*.4;const w=80+Math.random()*260,h=60+Math.random()*200;x.fillRect(Math.random()*(640-w),Math.random()*(448-h),w,h)}
+  const t=new THREE.CanvasTexture(c);t._keep=true;return phs[k]={tex:t,aspect:640/448};
+}
+function artInfo(){$("artInfo").textContent=paintings.length?`已載入 ${paintings.length} 幅畫作，將輪流掛上 ${$("paintingCount").value} 個畫位`:"尚未載入圖片，目前顯示預設示意畫作"}
+function addPainting(url,info){
+  const ld=new THREE.TextureLoader();ld.setCrossOrigin("anonymous");
+  ld.load(url,t=>{
+    t._keep=true;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;t.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    paintings.push(Object.assign({tex:t,aspect:t.image.width/t.image.height},info));
+    if($("paintingCount").value==="0"){$("paintingCount").value=4;$("paintingVal").textContent="4"}
+    artInfo();sceneChanged();
+  },undefined,()=>toast("畫作載入失敗：請確認網址正確且允許跨來源存取（CORS），或改用本機檔案"));
+}
+$("btnArtUrl").onclick=()=>{
+  const us=$("artUrls").value.split("\n").map(s=>s.trim()).filter(s=>/^https?:\/\//i.test(s));
+  if(!us.length)return toast("請輸入以 http:// 或 https:// 開頭的圖片網址");
+  us.forEach(u=>addPainting(u,{url:u}));
+};
+$("btnArtFile").onclick=()=>$("artFiles").click();
+$("artFiles").onchange=e=>{[...e.target.files].filter(f=>f.type.startsWith("image/")).forEach(f=>addPainting(URL.createObjectURL(f),{blob:f}));e.target.value=""};
+$("btnArtClear").onclick=()=>{paintings.forEach(x=>{x.tex._keep=false;x.tex.dispose()});paintings=[];artInfo();sceneChanged()};
+
+// ===== 10. 由網址參數初始化 =====
+function init(){
+  const num=(k,d,a,b)=>Q.has(k)&&isFinite(+Q.get(k))?clamp(+Q.get(k),a,b):d;
+  if(Q.get("ui")==="0"){document.body.classList.add("embed");fit()}
+  if(Q.get("auto")==="1")$("autoRot").checked=true;
+  lon=num("yaw",0,-1e4,1e4)-90;lat=num("pitch",0,-85,85);setFov(num("fov",72,40,105));
+  const res=Q.get("res");if(res&&[...$("exportRes").options].some(o=>o.value===res))$("exportRes").value=res;
+  const fmt=Q.get("fmt");if(fmt==="png"||fmt==="jpg")$("exportFmt").value=fmt;
+  const dl=Q.get("dl")==="1";
+  if(Q.has("src")){
+    const u=Q.get("src");$("srcUrl").value=u;key="art";build();
+    loadPano(u,{url:u,name:u.split("?")[0].split("/").pop()||u},dl?downloadSource:null);
+  }else{
+    if(PRESETS[Q.get("preset")])key=Q.get("preset");
+    $("pedestalCount").value=num("pedestals",6,0,12);$("paintingCount").value=num("paintings",4,0,12);$("paintingVal").textContent=$("paintingCount").value;$("doorCount").value=num("doors",2,0,4);$("doorVal").textContent=$("doorCount").value;$("doorWidth").value=num("doorw",2.6,1.6,4);$("doorWVal").textContent=$("doorWidth").value;$("doorAngles").value=(Q.get("doorAt")||"").slice(0,40);$("doorSigns").value=(Q.get("signs")||"").slice(0,60);$("doorTurn").checked=Q.get("turn")==="1";$("lightIntensity").value=num("light",1.4,.4,3);$("fogDensity").value=num("fog",.018,0,.06);
+    if(Q.has("banner"))$("bannerText").value=Q.get("banner").slice(0,28);
+    $("pedestalVal").textContent=$("pedestalCount").value;$("lightVal").textContent=$("lightIntensity").value;$("fogVal").textContent=$("fogDensity").value;
+    document.querySelectorAll(".pre").forEach(b=>b.classList.toggle("active",b.dataset.preset===key));
+    build();
+    const arts=Q.getAll("art").filter(u=>/^https?:\/\//i.test(u));
+    if(arts.length){$("artUrls").value=arts.join("\n");arts.forEach(u=>addPainting(u,{url:u}))}
+    if(dl)setTimeout(exportEquirect,arts.length?3500:500);
+  }
+  animate();
+}
+init();
+</script>
+</body>
+</html>
